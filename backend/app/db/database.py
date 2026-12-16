@@ -172,8 +172,11 @@ async def init_db(db_path: Path | None = None) -> None:
                 (key, json.dumps(val), now),
             )
 
-        # Seed default workspace project if directory exists
-        ws_root = settings.default_workspace.resolve()
+        # Seed default workspace project (fallback to current working directory on Linux/cloud containers)
+        ws_root = settings.default_workspace
+        if not ws_root.exists():
+            ws_root = Path.cwd()
+        ws_root = ws_root.resolve()
         if ws_root.exists():
             await db.execute(
                 """

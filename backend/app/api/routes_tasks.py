@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 class CreateTaskRequest(BaseModel):
     title: str = Field(min_length=2, max_length=200)
     description: str = Field(min_length=2, max_length=20000)
-    project_id: str = "proj_default"
+    project_id: str | None = "proj_default"
     selection_mode: Literal["manual", "auto"] = "manual"
     selected_agents: list[Literal["claude", "gemini", "openai"]] = Field(default_factory=list)
     mode: Literal["independent", "peer_review", "managed"] = "independent"
@@ -34,7 +34,7 @@ class CreateTaskRequest(BaseModel):
 
 class DirectChatRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
-    project_id: str = "proj_default"
+    project_id: str | None = "proj_default"
 
 
 @router.get("/recommend-agents")
@@ -136,6 +136,12 @@ async def create_and_run_task(body: CreateTaskRequest):
 
     conn = await get_db()
     try:
+        resolved_project_id: str | None = None
+        if body.project_id:
+            cur_p = await conn.execute("SELECT id FROM projects WHERE id = ?", (body.project_id,))
+            if await cur_p.fetchone():
+                resolved_project_id = body.project_id
+
         await conn.execute(
             """
             INSERT INTO tasks (
@@ -146,7 +152,7 @@ async def create_and_run_task(body: CreateTaskRequest):
             """,
             (
                 task_id,
-                body.project_id,
+                resolved_project_id,
                 body.title,
                 body.description,
                 classification,

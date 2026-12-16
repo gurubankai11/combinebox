@@ -44,11 +44,17 @@ app.include_router(approvals_router)
 
 
 @app.exception_handler(Exception)
-async def safe_global_exception_handler(_request: Request, exc: Exception):
+async def safe_global_exception_handler(request: Request, exc: Exception):
     safe_msg = secret_redactor.scrub(str(exc))
+    headers: dict[str, str] = {}
+    origin = request.headers.get("origin")
+    if origin and origin in settings.allowed_origins:
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
     return JSONResponse(
         status_code=500,
         content={"error": "Internal server error", "detail": safe_msg},
+        headers=headers,
     )
 
 
