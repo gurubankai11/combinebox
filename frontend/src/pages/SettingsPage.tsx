@@ -247,8 +247,13 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
                   </label>
                   <div className="flex gap-2">
                     <input
-                      type="password"
+                      type="text"
+                      name={`api_token_${p.provider}_secret`}
                       autoComplete="off"
+                      spellCheck={false}
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                      data-form-type="other"
                       value={keyInputs[p.provider] || ''}
                       onChange={(e) =>
                         setKeyInputs((prev) => ({ ...prev, [p.provider]: e.target.value }))
@@ -265,7 +270,9 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
                           ? 'Key already saved — paste new key to replace'
                           : `Paste ${meta.prefixHint} key...`
                       }
-                      className="flex-1 rounded-lg border border-white/10 bg-[#0e0f12] px-3 py-1.5 text-xs text-[#eceef2] focus:border-indigo-500 focus:outline-none"
+                      className={`flex-1 rounded-lg border border-white/10 bg-[#0e0f12] px-3 py-1.5 text-xs text-[#eceef2] focus:border-indigo-500 focus:outline-none ${
+                        (keyInputs[p.provider] || '').length > 0 ? 'masked-api-input' : ''
+                      }`}
                     />
                     <button
                       type="button"
