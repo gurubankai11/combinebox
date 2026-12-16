@@ -4,6 +4,7 @@ export interface ProviderState {
   provider: 'anthropic' | 'gemini' | 'openai';
   configured: boolean;
   storage: string;
+  key_length?: number;
   enabled: boolean;
   ready: boolean;
   mock_active: boolean;

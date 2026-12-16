@@ -17,9 +17,12 @@ from app.providers.base import (
 from app.safety.key_vault import KeyVault, key_vault
 
 DEFAULT_GEMINI_MODELS = [
-    "gemini-2.5-pro",
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.5-pro",
+    "gemini-3-flash-preview",
     "gemini-2.5-flash",
-    "gemini-2.0-flash",
+    "gemini-2.5-pro",
 ]
 
 
@@ -165,16 +168,26 @@ class GoogleGeminiProvider(ProviderAdapter):
         try:
             client = self._get_client()
             pager = await client.aio.models.list()
+            excluded_tokens = ("embedding", "imagen", "veo", "aqa", "tts", "whisper", "vision-only")
             models: list[str] = []
             async for m in pager:
                 name = getattr(m, "name", "") or ""
                 if name.startswith("models/"):
                     name = name.split("models/", 1)[1]
-                if "gemini" in name:
-                    models.append(name)
-                if len(models) >= 20:
+                low = name.lower()
+                if "gemini" not in low or any(tok in low for tok in excluded_tokens):
+                    continue
+                actions = getattr(m, "supported_actions", None)
+                if actions and isinstance(actions, (list, tuple)) and "generateContent" not in actions:
+                    continue
+                models.append(name)
+                if len(models) >= 80:
                     break
-            return models if models else list(DEFAULT_GEMINI_MODELS)
+            if not models:
+                return list(DEFAULT_GEMINI_MODELS)
+            # Sort newer generations (3.5, 3.0, 2.5) ahead of older legacy IDs
+            models.sort(key=lambda x: (not x.startswith("gemini-3.5"), not x.startswith("gemini-3"), x))
+            return models[:30]
         except Exception:
             return list(DEFAULT_GEMINI_MODELS)
 

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
 
     # Configurable Default Model Identifiers
     anthropic_default_model: str = "claude-sonnet-4-20250514"
-    gemini_default_model: str = "gemini-2.5-flash"
+    gemini_default_model: str = "gemini-3.5-flash-lite"
     openai_default_model: str = "gpt-4o-mini"
 
     # Orchestration, Rate Limits & Safety Controls

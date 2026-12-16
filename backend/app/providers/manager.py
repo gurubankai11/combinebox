@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from app.db.database import get_db, utc_now_iso
@@ -8,6 +9,34 @@ from app.providers.gemini_provider import GoogleGeminiProvider
 from app.providers.mock_provider import MockProvider
 from app.providers.openai_provider import OpenAIProvider
 from app.safety.key_vault import KeyVault, SUPPORTED_PROVIDERS, key_vault
+
+_SUGGESTED_MODEL_RE = re.compile(r"models/([A-Za-z0-9._\-]+)")
+
+PREFERRED_MODELS: dict[str, list[str]] = {
+    "gemini": [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-3.5-pro",
+        "gemini-3-flash-preview",
+        "gemini-3-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.0-flash",
+    ],
+    "openai": [
+        "gpt-4o-mini",
+        "gpt-4o",
+        "gpt-4.1-mini",
+        "gpt-4.1",
+        "o3-mini",
+    ],
+    "anthropic": [
+        "claude-sonnet-4-20250514",
+        "claude-3-7-sonnet-latest",
+        "claude-3-5-sonnet-latest",
+        "claude-3-5-haiku-latest",
+    ],
+}
 
 
 class ProviderManager:
@@ -117,6 +146,7 @@ class ProviderManager:
                     "provider": p,
                     "configured": pub["configured"],
                     "storage": "mock_mode" if (mock_on and not pub["configured"]) else pub["storage"],
+                    "key_length": pub.get("key_length", 0),
                     "enabled": enabled,
                     "ready": ready,
                     "mock_active": mock_on,
@@ -128,6 +158,37 @@ class ProviderManager:
             )
         return states
 
+    async def _candidate_fallback_models(
+        self, provider: str, failed_model: str, error_message: str
+    ) -> list[str]:
+        candidates: list[str] = []
+        # 1. If the provider 404 message explicitly names a replacement model (e.g. models/gemini-3.5-flash-lite)
+        for m in _SUGGESTED_MODEL_RE.findall(error_message or ""):
+            if m != failed_model and m not in candidates:
+                candidates.append(m)
+
+        # 2. Preferred generation list + live catalog
+        adapter = self.get_adapter(provider, use_mock=False)
+        available = await adapter.get_available_models()
+        for m in PREFERRED_MODELS.get(provider, []) + available:
+            if m and m != failed_model and m not in candidates:
+                candidates.append(m)
+        return candidates[:4]
+
+    async def pick_next_fallback_model(
+        self,
+        provider: str,
+        failed_model: str,
+        error_message: str,
+        db_path: Path | None = None,
+    ) -> str | None:
+        cands = await self._candidate_fallback_models(provider, failed_model, error_message)
+        if not cands:
+            return None
+        chosen = cands[0]
+        await self.update_provider_config(provider, selected_model=chosen, db_path=db_path)
+        return chosen
+
     async def diagnose_provider(
         self, provider: str, force_live: bool = False, db_path: Path | None = None
     ) -> ProviderDiagnosticResult:
@@ -135,6 +196,16 @@ class ProviderManager:
         model = await self.get_selected_model(provider, db_path)
         adapter = self.get_adapter(provider, use_mock=mock_on)
         res = await adapter.check_connection(model)
+
+        # Self-healing model recovery when a retired/unavailable model returns 404 NOT_FOUND
+        if not mock_on and not res.healthy and res.error_category == "not_found":
+            fallbacks = await self._candidate_fallback_models(provider, model, res.message)
+            for cand in fallbacks:
+                probe = await adapter.check_connection(cand)
+                if probe.healthy:
+                    await self.update_provider_config(provider, selected_model=cand, db_path=db_path)
+                    res = probe
+                    break
 
         conn = await get_db(db_path)
         try:
@@ -163,32 +234,10 @@ class ProviderManager:
         adapter = self.get_adapter(provider, use_mock=False)
         available = await adapter.get_available_models()
 
-        preferred: dict[str, list[str]] = {
-            "gemini": [
-                "gemini-2.5-flash",
-                "gemini-2.0-flash",
-                "gemini-2.5-pro",
-                "gemini-1.5-flash",
-            ],
-            "openai": [
-                "gpt-4o-mini",
-                "gpt-4o",
-                "gpt-4.1-mini",
-                "gpt-4.1",
-                "o3-mini",
-            ],
-            "anthropic": [
-                "claude-sonnet-4-20250514",
-                "claude-3-7-sonnet-latest",
-                "claude-3-5-sonnet-latest",
-                "claude-3-5-haiku-latest",
-            ],
-        }
-
         chosen = await self.get_selected_model(provider, db_path)
         if available:
             avail_set = set(available)
-            picked = next((m for m in preferred.get(provider, []) if m in avail_set), None)
+            picked = next((m for m in PREFERRED_MODELS.get(provider, []) if m in avail_set), None)
             chosen = picked or available[0]
             await self.update_provider_config(provider, selected_model=chosen, enabled=True, db_path=db_path)
         return chosen

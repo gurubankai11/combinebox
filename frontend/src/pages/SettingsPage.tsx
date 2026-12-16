@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Check, KeyRound, ShieldCheck, Sparkles, Stethoscope, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  Trash2,
+} from 'lucide-react';
 import { api } from '../api/client';
 import type { DiagnosticResult, SystemOverview } from '../types';
 
@@ -14,8 +23,20 @@ const PROVIDER_META: Record<string, { title: string; envName: string; prefixHint
   openai: { title: 'OpenAI ChatGPT', envName: 'OPENAI_API_KEY', prefixHint: 'sk-...' },
 };
 
+function splitKeysLocallyByProvider(rawText: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  const anth = rawText.match(/sk-ant-[A-Za-z0-9_-]{12,}/);
+  if (anth) found.anthropic = anth[0];
+  const gem = rawText.match(/(?:AIza[A-Za-z0-9_-]{20,}|AQ\.[A-Za-z0-9_-]{20,})/);
+  if (gem) found.gemini = gem[0];
+  const oai = rawText.match(/sk-(?!ant-)[A-Za-z0-9_-]{16,}/);
+  if (oai) found.openai = oai[0];
+  return found;
+}
+
 export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
   const [bulkKeys, setBulkKeys] = useState('');
+  const [showBulkKeys, setShowBulkKeys] = useState(false);
   const [bulkImporting, setBulkImporting] = useState(false);
   const [bulkReport, setBulkReport] = useState<
     Array<{
@@ -29,6 +50,8 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
   const [bulkError, setBulkError] = useState<string | null>(null);
 
   const [keyInputs, setKeyInputs] = useState<Record<string, string>>({});
+  const [visibleKeys, setVisibleKeys] = useState<Record<string, boolean>>({});
+  const [revealHint, setRevealHint] = useState<Record<string, string>>({});
   const [modelChoices, setModelChoices] = useState<Record<string, string[]>>({});
   const [customModel, setCustomModel] = useState<Record<string, string>>({});
   const [diagResults, setDiagResults] = useState<Record<string, DiagnosticResult>>({});
@@ -61,12 +84,21 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
   const runBulkAutoImport = async (textToImport: string) => {
     const trimmed = textToImport.trim();
     if (!trimmed) return;
+    setBulkKeys(trimmed);
+    const localSplit = splitKeysLocallyByProvider(trimmed);
+    if (Object.keys(localSplit).length > 0) {
+      setKeyInputs((prev) => ({ ...prev, ...localSplit }));
+    }
+
     setBulkImporting(true);
     setBulkError(null);
     try {
       const res = await api.autoImportKeys(trimmed);
       setBulkReport(res.imported);
-      setBulkKeys('');
+      // Sync selected models & diagnostics to cards immediately
+      for (const item of res.imported) {
+        setCustomModel((prev) => ({ ...prev, [item.provider]: item.selected_model }));
+      }
       refreshAllModelLists();
       onRefresh();
     } catch (err) {
@@ -80,12 +112,21 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
     const val = (rawOverride ?? keyInputs[provider] ?? '').trim();
     if (!val) return;
     setBusyProvider(provider);
+    setRevealHint((prev) => ({ ...prev, [provider]: '' }));
     try {
       const saved = await api.saveProviderKey(provider, val);
       const targetProv = saved.provider || provider;
-      setKeyInputs((prev) => ({ ...prev, [provider]: '', [targetProv]: '' }));
+      // Keep pasted key in input state (masked by default, toggleable via Eye icon)
+      setKeyInputs((prev) => ({
+        ...prev,
+        ...(targetProv !== provider ? { [provider]: '' } : {}),
+        [targetProv]: val,
+      }));
       const diag = await api.diagnoseProvider(targetProv, true);
       setDiagResults((prev) => ({ ...prev, [targetProv]: diag }));
+      if (diag.selected_model) {
+        setCustomModel((prev) => ({ ...prev, [targetProv]: diag.selected_model }));
+      }
       refreshAllModelLists();
       onRefresh();
     } finally {
@@ -98,6 +139,10 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
     try {
       const res = await api.diagnoseProvider(provider, false);
       setDiagResults((prev) => ({ ...prev, [provider]: res }));
+      if (res.selected_model) {
+        setCustomModel((prev) => ({ ...prev, [provider]: res.selected_model }));
+      }
+      refreshAllModelLists();
       onRefresh();
     } finally {
       setBusyProvider(null);
@@ -127,9 +172,13 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
     window.setTimeout(() => setSavedNotice(null), 2500);
   };
 
+  const maskedBulkDisplay = showBulkKeys
+    ? bulkKeys
+    : bulkKeys.replace(/[^\r\n\s]/g, '•');
+
   return (
     <div className="space-y-6">
-      {/* Smart One-Paste Multi-Key Auto-Detector */}
+      {/* Smart One-Paste Multi-Key Auto-Detector (Masked by Default + Show/Hide Toggle) */}
       <div className="rounded-xl border border-indigo-500/35 bg-gradient-to-br from-indigo-500/12 via-[#15171c] to-[#15171c] p-5 space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -138,31 +187,72 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
               Smart Paste — Auto-Detect All API Keys &amp; Models
             </h3>
           </div>
-          <span className="text-[11px] text-indigo-300">
-            Auto-detects Claude (<code>sk-ant-...</code>), Gemini (<code>AIza...</code>), and OpenAI (<code>sk-...</code>)
-          </span>
+          <div className="flex items-center gap-2">
+            {bulkKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowBulkKeys((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-[#0e0f12] px-2.5 py-1 text-[11px] text-[#eceef2] hover:bg-white/10 cursor-pointer"
+              >
+                {showBulkKeys ? (
+                  <>
+                    <EyeOff className="h-3.5 w-3.5 text-amber-300" />
+                    Hide Pasted Keys
+                  </>
+                ) : (
+                  <>
+                    <Eye className="h-3.5 w-3.5 text-indigo-300" />
+                    Show Pasted Keys
+                  </>
+                )}
+              </button>
+            )}
+            {bulkKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkKeys('');
+                  setBulkError(null);
+                }}
+                className="rounded-md border border-white/10 bg-[#0e0f12] px-2 py-1 text-[11px] text-[#8b919d] hover:text-white cursor-pointer"
+              >
+                Clear Box
+              </button>
+            )}
+          </div>
         </div>
 
         <p className="text-[#9ba1ae]">
-          Paste <strong>1, 2, or all 3 API keys together</strong> below. As soon as you paste, it automatically identifies each provider, saves them to the encrypted vault, selects the best working model for your account, and verifies live connectivity.
+          Paste <strong>1, 2, or all 3 API keys together</strong> below (Claude <code>sk-ant-...</code>, Gemini <code>AIza...</code> / <code>AQ....</code>, OpenAI <code>sk-...</code>). Keys stay masked (`••••`) by default — click <strong>Show Pasted Keys</strong> anytime to inspect them.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-3">
           <textarea
             rows={2}
-            value={bulkKeys}
-            onChange={(e) => setBulkKeys(e.target.value)}
-            onPaste={(e) => {
-              const pasted = e.clipboardData.getData('text');
-              if (
-                pasted &&
-                (pasted.includes('sk-') || pasted.includes('AIza') || pasted.includes('AQ.'))
-              ) {
-                e.preventDefault();
-                void runBulkAutoImport(pasted);
+            spellCheck={false}
+            value={maskedBulkDisplay}
+            onChange={(e) => {
+              if (showBulkKeys || bulkKeys.length === 0) {
+                setBulkKeys(e.target.value);
               }
             }}
-            placeholder="Paste any or all API keys here (one per line, space-separated, or .env format)..."
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData('text');
+              if (pasted) {
+                e.preventDefault();
+                const combined = bulkKeys ? `${bulkKeys}\n${pasted.trim()}` : pasted.trim();
+                if (
+                  combined.includes('sk-') ||
+                  combined.includes('AIza') ||
+                  combined.includes('AQ.')
+                ) {
+                  void runBulkAutoImport(combined);
+                } else {
+                  setBulkKeys(combined);
+                }
+              }
+            }}
+            placeholder="Paste any or all API keys here (masked automatically, click Eye button to view)..."
             className="flex-1 rounded-lg border border-white/12 bg-[#0e0f12] px-3 py-2 font-mono text-xs text-[#eceef2] focus:border-indigo-500 focus:outline-none"
           />
           <button
@@ -209,6 +299,10 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
           const meta = PROVIDER_META[p.provider];
           const diag = diagResults[p.provider];
           const models = modelChoices[p.provider] || [p.selected_model];
+          const currentInput = keyInputs[p.provider] || '';
+          const isVisible = Boolean(visibleKeys[p.provider]);
+          const savedLen = p.key_length || 28;
+          const serverDots = '•'.repeat(Math.min(Math.max(savedLen, 18), 34));
 
           return (
             <div
@@ -238,50 +332,79 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
                   <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200">
                     <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
                     <span>
-                      <strong>Key Saved &amp; Active.</strong> Input stays blank on F5 refresh so your secret is never exposed to the browser.
+                      <strong>Encrypted Key Active</strong> ({p.key_length ? `${p.key_length} chars` : 'saved'}). Use the eye icon to view keys pasted in this session.
                     </span>
                   </div>
                 )}
 
-                {/* Auto-saving Write-only Key Input */}
+                {/* Masked Input with Show/Hide Eye Toggle */}
                 <div className="space-y-1.5">
                   <label className="block text-[#9ba1ae]">
-                    {p.configured ? 'Replace Stored API Key (auto-saves on paste)' : 'Paste API Key (auto-saves on paste)'}
+                    {p.configured ? 'Stored / Pasted API Key' : 'Paste API Key (auto-saves on paste)'}
                   </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      name={`api_token_${p.provider}_secret`}
-                      autoComplete="off"
-                      spellCheck={false}
-                      data-1p-ignore="true"
-                      data-lpignore="true"
-                      data-form-type="other"
-                      value={keyInputs[p.provider] || ''}
-                      onChange={(e) =>
-                        setKeyInputs((prev) => ({ ...prev, [p.provider]: e.target.value }))
-                      }
-                      onPaste={(e) => {
-                        const pasted = e.clipboardData.getData('text').trim();
-                        if (pasted.length >= 16) {
-                          e.preventDefault();
-                          void handleSaveKey(p.provider, pasted);
+                  <div className="flex gap-1.5">
+                    <div className="relative flex-1">
+                      <input
+                        type="text"
+                        name={`api_token_${p.provider}_secret`}
+                        autoComplete="off"
+                        spellCheck={false}
+                        data-1p-ignore="true"
+                        data-lpignore="true"
+                        data-form-type="other"
+                        value={currentInput}
+                        onChange={(e) => {
+                          setRevealHint((prev) => ({ ...prev, [p.provider]: '' }));
+                          setKeyInputs((prev) => ({ ...prev, [p.provider]: e.target.value }));
+                        }}
+                        onPaste={(e) => {
+                          const pasted = e.clipboardData.getData('text').trim();
+                          if (pasted.length >= 16) {
+                            e.preventDefault();
+                            void handleSaveKey(p.provider, pasted);
+                          }
+                        }}
+                        placeholder={
+                          p.configured
+                            ? `${serverDots} (saved)`
+                            : `Paste ${meta.prefixHint} key...`
                         }
-                      }}
-                      placeholder={
-                        p.configured
-                          ? 'Key already saved — paste new key to replace'
-                          : `Paste ${meta.prefixHint} key...`
-                      }
-                      className={`flex-1 rounded-lg border border-white/10 bg-[#0e0f12] px-3 py-1.5 text-xs text-[#eceef2] focus:border-indigo-500 focus:outline-none ${
-                        (keyInputs[p.provider] || '').length > 0 ? 'masked-api-input' : ''
-                      }`}
-                    />
+                        className={`w-full rounded-lg border border-white/10 bg-[#0e0f12] pl-3 pr-8 py-1.5 font-mono text-xs text-[#eceef2] focus:border-indigo-500 focus:outline-none ${
+                          currentInput.length > 0 && !isVisible ? 'masked-api-input' : ''
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        title={isVisible ? 'Hide API key' : 'Show pasted API key'}
+                        onClick={() => {
+                          if (!currentInput && p.configured) {
+                            setRevealHint((prev) => ({
+                              ...prev,
+                              [p.provider]:
+                                'Encrypted in server vault (never sent back after F5). Paste key again to view/replace.',
+                            }));
+                            return;
+                          }
+                          setRevealHint((prev) => ({ ...prev, [p.provider]: '' }));
+                          setVisibleKeys((prev) => ({
+                            ...prev,
+                            [p.provider]: !prev[p.provider],
+                          }));
+                        }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8b919d] hover:text-[#eceef2] cursor-pointer"
+                      >
+                        {isVisible && currentInput ? (
+                          <EyeOff className="h-3.5 w-3.5 text-amber-300" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    </div>
                     <button
                       type="button"
-                      disabled={busyProvider === p.provider || !(keyInputs[p.provider] || '').trim()}
+                      disabled={busyProvider === p.provider || !currentInput.trim()}
                       onClick={() => void handleSaveKey(p.provider)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-white hover:bg-indigo-500 disabled:opacity-45 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-white hover:bg-indigo-500 disabled:opacity-45 cursor-pointer"
                     >
                       <KeyRound className="h-3.5 w-3.5" />
                       Save
@@ -292,6 +415,7 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
                         title="Remove stored key"
                         onClick={async () => {
                           await api.deleteProviderKey(p.provider);
+                          setKeyInputs((prev) => ({ ...prev, [p.provider]: '' }));
                           onRefresh();
                         }}
                         className="rounded-lg border border-rose-500/30 p-1.5 text-rose-300 hover:bg-rose-500/15 cursor-pointer"
@@ -300,6 +424,9 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
                       </button>
                     )}
                   </div>
+                  {revealHint[p.provider] && (
+                    <p className="text-[10px] text-amber-300">{revealHint[p.provider]}</p>
+                  )}
                 </div>
 
                 {/* Configurable Model Picker + Custom Model ID */}

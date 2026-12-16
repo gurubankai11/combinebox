@@ -192,6 +192,7 @@ class KeyVault:
             "provider": provider,
             "configured": bool(raw_key),
             "storage": source,
+            "key_length": len(raw_key) if raw_key else 0,
         }
 
 

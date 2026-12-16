@@ -171,27 +171,60 @@ class MultiAgentOrchestrator:
                     out_tok = chunk.output_tokens
         except Exception as exc:
             norm = adapter.handle_provider_error(exc)
-            await record_usage(
-                provider=profile.provider,
-                model=model,
-                task_id=task_id,
-                input_tokens=in_tok,
-                output_tokens=out_tok,
-                is_mock=use_mock,
-                status=norm.category,
-                db_path=db_path,
-            )
-            await ws_manager.broadcast(
-                "agent_status",
-                {
-                    "task_id": task_id,
-                    "agent_id": agent_id,
-                    "phase": phase,
-                    "status": "failed",
-                    "error": norm.message,
-                },
-            )
-            raise norm from exc
+            # Self-heal retired/404 model IDs automatically on first turn
+            if not use_mock and norm.category == "not_found" and not chunks:
+                fallback_model = await self._providers.pick_next_fallback_model(
+                    profile.provider, model, norm.message, db_path
+                )
+                if fallback_model and fallback_model != model:
+                    model = fallback_model
+                    try:
+                        async for chunk in adapter.stream_message(
+                            messages=messages,
+                            system_prompt=profile.system_prompt,
+                            model=model,
+                            abort_event=abort_event,
+                        ):
+                            if chunk.delta:
+                                chunks.append(chunk.delta)
+                                await ws_manager.broadcast(
+                                    "agent_stream_delta",
+                                    {
+                                        "task_id": task_id,
+                                        "agent_id": agent_id,
+                                        "phase": phase,
+                                        "delta": chunk.delta,
+                                    },
+                                )
+                            if chunk.done:
+                                in_tok = chunk.input_tokens
+                                out_tok = chunk.output_tokens
+                        norm = None
+                    except Exception as retry_exc:
+                        norm = adapter.handle_provider_error(retry_exc)
+
+            if norm is not None:
+                await record_usage(
+                    provider=profile.provider,
+                    model=model,
+                    task_id=task_id,
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    is_mock=use_mock,
+                    status=norm.category,
+                    db_path=db_path,
+                )
+                await ws_manager.broadcast(
+                    "agent_status",
+                    {
+                        "task_id": task_id,
+                        "agent_id": agent_id,
+                        "phase": phase,
+                        "status": "failed",
+                        "error": norm.message,
+                    },
+                )
+                raise norm from exc
 
         content = "".join(chunks)
         duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
