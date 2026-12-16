@@ -8,7 +8,23 @@ from app.providers.anthropic_provider import AnthropicProvider
 from app.providers.base import ChatMessage, ProviderNormalizedError
 from app.providers.manager import ProviderManager
 from app.providers.mock_provider import MockProvider
-from app.safety.key_vault import KeyVault
+from app.safety.key_vault import KeyVault, detect_provider_from_key, extract_keys_from_text
+
+
+def test_auto_detect_and_extract_all_three_provider_keys():
+    assert detect_provider_from_key("sk-ant-api03-abcdef1234567890") == "anthropic"
+    assert detect_provider_from_key("AIzaSyFakeTestKeyForUnitTestOnly123456") == "gemini"
+    assert detect_provider_from_key("sk-proj-OpenAITestKey1234567890abcdef") == "openai"
+
+    pasted_blob = """
+    sk-ant-api03-abcdef1234567890
+    GEMINI_API_KEY=AIzaSyFakeTestKeyForUnitTestOnly123456
+    sk-proj-OpenAITestKey1234567890abcdef
+    """
+    extracted = extract_keys_from_text(pasted_blob)
+    assert extracted["anthropic"].startswith("sk-ant-")
+    assert extracted["gemini"].startswith("AIza")
+    assert extracted["openai"].startswith("sk-proj-")
 
 
 async def test_key_vault_never_exposes_raw_secret():

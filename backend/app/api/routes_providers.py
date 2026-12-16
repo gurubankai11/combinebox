@@ -1,15 +1,25 @@
+import asyncio
 from dataclasses import asdict
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.providers.manager import provider_manager
-from app.safety.key_vault import SUPPORTED_PROVIDERS, key_vault
+from app.safety.key_vault import (
+    SUPPORTED_PROVIDERS,
+    detect_provider_from_key,
+    extract_keys_from_text,
+    key_vault,
+)
 
 router = APIRouter(prefix="/api/providers", tags=["providers"])
 
 
 class SaveKeyRequest(BaseModel):
     api_key: str
+
+
+class AutoImportKeysRequest(BaseModel):
+    raw_text: str
 
 
 class UpdateProviderModelRequest(BaseModel):
@@ -23,6 +33,42 @@ async def list_providers():
     return {"providers": await provider_manager.list_provider_states()}
 
 
+@router.post("/auto-import")
+async def auto_import_keys(body: AutoImportKeysRequest):
+    """
+    Auto-detects 1, 2, or all 3 API keys from a single pasted string,
+    saves them to the encrypted vault/OS keyring, auto-picks the best
+    accessible model for each account, and runs live connection checks.
+    """
+    extracted = extract_keys_from_text(body.raw_text)
+    if not extracted:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Could not recognize any provider key prefix. "
+                "Expected Claude (sk-ant-...), Gemini (AIza...), or OpenAI (sk-...)."
+            ),
+        )
+
+    async def _configure_one(prov: str, raw_key: str) -> dict[str, object]:
+        storage = key_vault.set_key(prov, raw_key)
+        selected_model = await provider_manager.auto_select_best_model(prov)
+        diag = await provider_manager.diagnose_provider(prov, force_live=True)
+        return {
+            "provider": prov,
+            "configured": True,
+            "storage": storage,
+            "selected_model": selected_model,
+            "healthy": diag.healthy,
+            "message": diag.message,
+        }
+
+    results = await asyncio.gather(
+        *[_configure_one(prov, raw_k) for prov, raw_k in extracted.items()]
+    )
+    return {"imported": list(results)}
+
+
 @router.put("/{provider}/key")
 async def save_provider_key(provider: str, body: SaveKeyRequest):
     provider = provider.lower().strip()
@@ -31,8 +77,19 @@ async def save_provider_key(provider: str, body: SaveKeyRequest):
     if not body.api_key.strip():
         raise HTTPException(status_code=400, detail="API key cannot be empty.")
 
-    storage = key_vault.set_key(provider, body.api_key)
-    return {"provider": provider, "configured": True, "storage": storage}
+    # Auto-correct provider if user pasted e.g. a Gemini AIza... key into the Claude box
+    detected = detect_provider_from_key(body.api_key)
+    target_provider = detected if detected in SUPPORTED_PROVIDERS else provider
+
+    storage = key_vault.set_key(target_provider, body.api_key)
+    selected_model = await provider_manager.auto_select_best_model(target_provider)
+    return {
+        "provider": target_provider,
+        "auto_rerouted": target_provider != provider,
+        "configured": True,
+        "storage": storage,
+        "selected_model": selected_model,
+    }
 
 
 @router.delete("/{provider}/key")

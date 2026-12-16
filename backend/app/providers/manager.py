@@ -157,5 +157,41 @@ class ProviderManager:
             await conn.close()
         return res
 
+    async def auto_select_best_model(self, provider: str, db_path: Path | None = None) -> str:
+        """Queries the provider's accessible models and selects the best working default."""
+        provider = provider.lower().strip()
+        adapter = self.get_adapter(provider, use_mock=False)
+        available = await adapter.get_available_models()
+
+        preferred: dict[str, list[str]] = {
+            "gemini": [
+                "gemini-2.5-flash",
+                "gemini-2.0-flash",
+                "gemini-2.5-pro",
+                "gemini-1.5-flash",
+            ],
+            "openai": [
+                "gpt-4o-mini",
+                "gpt-4o",
+                "gpt-4.1-mini",
+                "gpt-4.1",
+                "o3-mini",
+            ],
+            "anthropic": [
+                "claude-sonnet-4-20250514",
+                "claude-3-7-sonnet-latest",
+                "claude-3-5-sonnet-latest",
+                "claude-3-5-haiku-latest",
+            ],
+        }
+
+        chosen = await self.get_selected_model(provider, db_path)
+        if available:
+            avail_set = set(available)
+            picked = next((m for m in preferred.get(provider, []) if m in avail_set), None)
+            chosen = picked or available[0]
+            await self.update_provider_config(provider, selected_model=chosen, enabled=True, db_path=db_path)
+        return chosen
+
 
 provider_manager = ProviderManager()

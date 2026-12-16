@@ -46,13 +46,34 @@ export const api = {
     }),
 
   saveProviderKey: (provider: string, apiKey: string) =>
-    requestJson<{ provider: string; configured: boolean; storage: string }>(
+    requestJson<{
+      provider: string;
+      auto_rerouted?: boolean;
+      configured: boolean;
+      storage: string;
+      selected_model?: string;
+    }>(
       `/api/providers/${provider}/key`,
       {
         method: 'PUT',
         body: JSON.stringify({ api_key: apiKey }),
       }
     ),
+
+  autoImportKeys: (rawText: string) =>
+    requestJson<{
+      imported: Array<{
+        provider: string;
+        configured: boolean;
+        storage: string;
+        selected_model: string;
+        healthy: boolean;
+        message: string;
+      }>;
+    }>('/api/providers/auto-import', {
+      method: 'POST',
+      body: JSON.stringify({ raw_text: rawText }),
+    }),
 
   deleteProviderKey: (provider: string) =>
     requestJson(`/api/providers/${provider}/key`, { method: 'DELETE' }),

@@ -46,8 +46,8 @@ class Settings(BaseSettings):
 
     # Configurable Default Model Identifiers
     anthropic_default_model: str = "claude-sonnet-4-20250514"
-    gemini_default_model: str = "gemini-2.5-pro"
-    openai_default_model: str = "gpt-4o"
+    gemini_default_model: str = "gemini-2.5-flash"
+    openai_default_model: str = "gpt-4o-mini"
 
     # Orchestration, Rate Limits & Safety Controls
     max_turns_per_task: int = 6
