@@ -85,7 +85,6 @@ class AnthropicProvider(ProviderAdapter):
                 resp = await client.messages.create(
                     model=model,
                     max_tokens=max_tokens,
-                    temperature=temperature,
                     system=system_prompt,
                     messages=formatted,
                 )
@@ -127,7 +126,6 @@ class AnthropicProvider(ProviderAdapter):
             async with client.messages.stream(
                 model=model,
                 max_tokens=max_tokens,
-                temperature=temperature,
                 system=system_prompt,
                 messages=formatted,
             ) as stream:

@@ -172,10 +172,6 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
     window.setTimeout(() => setSavedNotice(null), 2500);
   };
 
-  const maskedBulkDisplay = showBulkKeys
-    ? bulkKeys
-    : bulkKeys.replace(/[^\r\n\s]/g, '•');
-
   return (
     <div className="space-y-6">
       {/* Smart One-Paste Multi-Key Auto-Detector (Masked by Default + Show/Hide Toggle) */}
@@ -223,37 +219,50 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
         </div>
 
         <p className="text-[#9ba1ae]">
-          Paste <strong>1, 2, or all 3 API keys together</strong> below (Claude <code>sk-ant-...</code>, Gemini <code>AIza...</code> / <code>AQ....</code>, OpenAI <code>sk-...</code>). Keys stay masked (`••••`) by default — click <strong>Show Pasted Keys</strong> anytime to inspect them.
+          Paste <strong>1, 2, or all 3 API keys together</strong> below (Claude <code>sk-ant-...</code>, Gemini <code>AIza...</code> / <code>AQ....</code>, OpenAI <code>sk-...</code>). Keys stay masked (`••••`) by default — use Backspace/Delete freely or click <strong>Show Pasted Keys</strong> anytime.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-3">
-          <textarea
-            rows={2}
+          <input
+            type="text"
+            name="smart_paste_multi_api_tokens"
+            autoComplete="off"
             spellCheck={false}
-            value={maskedBulkDisplay}
+            data-1p-ignore="true"
+            data-lpignore="true"
+            data-form-type="other"
+            value={bulkKeys}
             onChange={(e) => {
-              if (showBulkKeys || bulkKeys.length === 0) {
-                setBulkKeys(e.target.value);
+              setBulkKeys(e.target.value);
+              if (!e.target.value.trim()) {
+                setBulkError(null);
               }
             }}
             onPaste={(e) => {
-              const pasted = e.clipboardData.getData('text');
-              if (pasted) {
-                e.preventDefault();
-                const combined = bulkKeys ? `${bulkKeys}\n${pasted.trim()}` : pasted.trim();
-                if (
-                  combined.includes('sk-') ||
-                  combined.includes('AIza') ||
-                  combined.includes('AQ.')
-                ) {
-                  void runBulkAutoImport(combined);
-                } else {
-                  setBulkKeys(combined);
-                }
+              const pasted = e.clipboardData.getData('text').trim();
+              if (!pasted) return;
+              e.preventDefault();
+              const el = e.currentTarget;
+              const start = el.selectionStart ?? 0;
+              const end = el.selectionEnd ?? bulkKeys.length;
+              const normalized = pasted.replace(/[\r\n]+/g, '  ');
+              const nextVal =
+                start !== end
+                  ? (bulkKeys.slice(0, start) + normalized + bulkKeys.slice(end)).trim()
+                  : normalized;
+              setBulkKeys(nextVal);
+              if (
+                nextVal.includes('sk-') ||
+                nextVal.includes('AIza') ||
+                nextVal.includes('AQ.')
+              ) {
+                void runBulkAutoImport(nextVal);
               }
             }}
-            placeholder="Paste any or all API keys here (masked automatically, click Eye button to view)..."
-            className="flex-1 rounded-lg border border-white/12 bg-[#0e0f12] px-3 py-2 font-mono text-xs text-[#eceef2] focus:border-indigo-500 focus:outline-none"
+            placeholder="Paste any or all API keys here (Backspace/Delete works normally, click Show Pasted Keys to view)..."
+            className={`flex-1 rounded-lg border border-white/12 bg-[#0e0f12] px-3.5 py-2.5 font-mono text-xs text-[#eceef2] focus:border-indigo-500 focus:outline-none ${
+              bulkKeys.length > 0 && !showBulkKeys ? 'masked-api-input' : ''
+            }`}
           />
           <button
             type="button"
