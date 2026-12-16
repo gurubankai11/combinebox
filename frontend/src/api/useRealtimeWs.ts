@@ -13,8 +13,9 @@ export function useRealtimeWs(onEvent: (event: WsEvent) => void) {
 
     const connect = () => {
       if (unmounted) return;
+      const wsBase = (import.meta.env.VITE_WS_BASE || '').replace(/\/$/, '');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+      ws = new WebSocket(wsBase ? `${wsBase}/ws` : `${protocol}//${window.location.host}/ws`);
 
       ws.onopen = () => {
         if (!unmounted) setConnected(true);
