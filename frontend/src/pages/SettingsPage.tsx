@@ -10,7 +10,7 @@ interface SettingsPageProps {
 
 const PROVIDER_META: Record<string, { title: string; envName: string; prefixHint: string }> = {
   anthropic: { title: 'Anthropic Claude', envName: 'ANTHROPIC_API_KEY', prefixHint: 'sk-ant-...' },
-  gemini: { title: 'Google Gemini', envName: 'GEMINI_API_KEY', prefixHint: 'AIza...' },
+  gemini: { title: 'Google Gemini', envName: 'GEMINI_API_KEY', prefixHint: 'AIza... / AQ....' },
   openai: { title: 'OpenAI ChatGPT', envName: 'OPENAI_API_KEY', prefixHint: 'sk-...' },
 };
 
@@ -154,7 +154,10 @@ export function SettingsPage({ overview, onRefresh }: SettingsPageProps) {
             onChange={(e) => setBulkKeys(e.target.value)}
             onPaste={(e) => {
               const pasted = e.clipboardData.getData('text');
-              if (pasted && (pasted.includes('sk-') || pasted.includes('AIza'))) {
+              if (
+                pasted &&
+                (pasted.includes('sk-') || pasted.includes('AIza') || pasted.includes('AQ.'))
+              ) {
                 e.preventDefault();
                 void runBulkAutoImport(pasted);
               }

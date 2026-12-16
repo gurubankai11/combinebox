@@ -46,7 +46,7 @@ async def auto_import_keys(body: AutoImportKeysRequest):
             status_code=400,
             detail=(
                 "Could not recognize any provider key prefix. "
-                "Expected Claude (sk-ant-...), Gemini (AIza...), or OpenAI (sk-...)."
+                "Expected Claude (sk-ant-...), Gemini (AIza... or AQ....), or OpenAI (sk-...)."
             ),
         )
 

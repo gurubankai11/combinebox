@@ -12,7 +12,7 @@ from app.safety.redactor import secret_redactor
 SUPPORTED_PROVIDERS = ("anthropic", "gemini", "openai")
 
 _ANTHROPIC_RE = re.compile(r"sk-ant-[A-Za-z0-9_-]{12,}")
-_GEMINI_RE = re.compile(r"AIza[A-Za-z0-9_-]{20,}")
+_GEMINI_RE = re.compile(r"(?:AIza[A-Za-z0-9_-]{20,}|AQ\.[A-Za-z0-9_-]{20,})")
 _OPENAI_RE = re.compile(r"sk-(?!ant-)[A-Za-z0-9_-]{16,}")
 
 
@@ -21,7 +21,7 @@ def detect_provider_from_key(raw_key: str) -> str | None:
     cleaned = raw_key.strip().strip("\"'")
     if cleaned.startswith("sk-ant-"):
         return "anthropic"
-    if cleaned.startswith("AIza"):
+    if cleaned.startswith("AIza") or cleaned.startswith("AQ."):
         return "gemini"
     if cleaned.startswith("sk-"):
         return "openai"
