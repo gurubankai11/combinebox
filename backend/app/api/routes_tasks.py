@@ -13,6 +13,7 @@ from app.agents.orchestrator import (
 from app.agents.profiles import MODEL_AGENT_IDS
 from app.agents.registry import execution_registry
 from app.db.database import get_db, utc_now_iso
+from app.providers.base import ProviderNormalizedError
 from app.providers.manager import provider_manager
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -211,9 +212,15 @@ async def chat_with_individual_agent(agent_id: str, body: DirectChatRequest):
             status_code=400,
             detail=f"Agent '{agent_id}' is not configured. Add its API key in Settings or enable Mock Mode.",
         )
-    res = await orchestrator.send_direct_agent_chat(
-        agent_id=agent_id,
-        user_prompt=body.prompt,
-        project_id=body.project_id,
-    )
-    return res
+    try:
+        res = await orchestrator.send_direct_agent_chat(
+            agent_id=agent_id,
+            user_prompt=body.prompt,
+            project_id=body.project_id,
+        )
+        return res
+    except ProviderNormalizedError as exc:
+        raise HTTPException(
+            status_code=exc.status_code or 502,
+            detail=f"[{exc.provider} / {exc.category}] {exc.message}",
+        ) from exc
