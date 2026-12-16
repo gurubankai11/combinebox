@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     daily_cost_limit_usd: float = 10.0
     default_permission_level: int = 2
     use_mock_providers: bool = False
+    allowed_origins: list[str] = Field(
+        default_factory=lambda: [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "https://gurubankai11.github.io",
+        ]
+    )
 
 
 settings = Settings()
